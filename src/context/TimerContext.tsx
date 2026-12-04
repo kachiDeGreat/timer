@@ -5,6 +5,7 @@ import type {
   StageColor,
   AutoAdvanceMode,
   IdleDisplayMode,
+  TimeUpDisplayMode,
   QueuedTimerItem,
   TimingReportEntry,
   TimingReportEventType,
@@ -50,6 +51,11 @@ export interface TimerContextValue {
   // Idle Display & Clock Settings
   setIdleDisplayMode: (mode: IdleDisplayMode) => void;
   setClockFormat24: (is24: boolean) => void;
+
+  // Time-Up Display Mode & Scroller Settings
+  setTimeUpDisplayMode: (mode: TimeUpDisplayMode) => void;
+  setTimeUpCustomMessage: (message: string) => void;
+  setTimeUpScrollSpeed: (speed: number) => void;
 
   // Up Next Stage Alert Controls
   triggerUpNextAlert: (customTitle?: string, durationSeconds?: number) => void;
@@ -148,6 +154,9 @@ function loadInitialState(): TimerState {
     autoAdvanceMode: 'manual',
     upNextTriggerSeconds: 60,
     colorScheme: 'white',
+    timeUpDisplayMode: 'overtime',
+    timeUpCustomMessage: 'TIME UP, PLEASE SUMMARIZE',
+    timeUpScrollSpeed: 5,
   };
 
   try {
@@ -169,6 +178,20 @@ function loadInitialState(): TimerState {
       }
       if (typeof parsed.colorScheme === 'string' && parsed.colorScheme) {
         initialSettings.colorScheme = parsed.colorScheme;
+      }
+      if (
+        parsed.timeUpDisplayMode === 'overtime' ||
+        parsed.timeUpDisplayMode === 'marquee-default' ||
+        parsed.timeUpDisplayMode === 'marquee-custom' ||
+        parsed.timeUpDisplayMode === 'marquee-upnext'
+      ) {
+        initialSettings.timeUpDisplayMode = parsed.timeUpDisplayMode;
+      }
+      if (typeof parsed.timeUpCustomMessage === 'string') {
+        initialSettings.timeUpCustomMessage = parsed.timeUpCustomMessage;
+      }
+      if (typeof parsed.timeUpScrollSpeed === 'number' && parsed.timeUpScrollSpeed >= 1 && parsed.timeUpScrollSpeed <= 10) {
+        initialSettings.timeUpScrollSpeed = parsed.timeUpScrollSpeed;
       }
     }
   } catch (e) {
@@ -359,6 +382,23 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   ? saved.upNextTriggerSeconds
                   : prev.upNextTriggerSeconds,
               colorScheme: saved.colorScheme || prev.colorScheme,
+              timeUpDisplayMode:
+                saved.timeUpDisplayMode === 'overtime' ||
+                saved.timeUpDisplayMode === 'marquee-default' ||
+                saved.timeUpDisplayMode === 'marquee-custom' ||
+                saved.timeUpDisplayMode === 'marquee-upnext'
+                  ? saved.timeUpDisplayMode
+                  : prev.timeUpDisplayMode,
+              timeUpCustomMessage:
+                typeof saved.timeUpCustomMessage === 'string'
+                  ? saved.timeUpCustomMessage
+                  : prev.timeUpCustomMessage,
+              timeUpScrollSpeed:
+                typeof saved.timeUpScrollSpeed === 'number' &&
+                saved.timeUpScrollSpeed >= 1 &&
+                saved.timeUpScrollSpeed <= 10
+                  ? saved.timeUpScrollSpeed
+                  : prev.timeUpScrollSpeed,
             }));
             try {
               localStorage.setItem('STAGE_TIMER_SETTINGS', JSON.stringify(saved));
@@ -387,6 +427,23 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   ? saved.upNextTriggerSeconds
                   : prev.upNextTriggerSeconds,
               colorScheme: saved.colorScheme || prev.colorScheme,
+              timeUpDisplayMode:
+                saved.timeUpDisplayMode === 'overtime' ||
+                saved.timeUpDisplayMode === 'marquee-default' ||
+                saved.timeUpDisplayMode === 'marquee-custom' ||
+                saved.timeUpDisplayMode === 'marquee-upnext'
+                  ? saved.timeUpDisplayMode
+                  : prev.timeUpDisplayMode,
+              timeUpCustomMessage:
+                typeof saved.timeUpCustomMessage === 'string'
+                  ? saved.timeUpCustomMessage
+                  : prev.timeUpCustomMessage,
+              timeUpScrollSpeed:
+                typeof saved.timeUpScrollSpeed === 'number' &&
+                saved.timeUpScrollSpeed >= 1 &&
+                saved.timeUpScrollSpeed <= 10
+                  ? saved.timeUpScrollSpeed
+                  : prev.timeUpScrollSpeed,
             }));
             try {
               localStorage.setItem('STAGE_TIMER_SETTINGS', JSON.stringify(saved));
@@ -679,54 +736,65 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }));
   }, [isRemoteClient, sendActionToHost, updateStateAndBroadcast]);
 
-  // Push the currently queued time directly to the live projection and run/jump
+  // Push the currently queued builder time directly to the live projection (bypasses playlist queue)
   const pushQueueToLive = useCallback(() => {
     if (isRemoteClient) {
       sendActionToHost({ type: 'START_LIVE' });
       return;
     }
     const current = stateRef.current;
-    // CRITICAL RESET/START FIX: If the timer is staged/reset with remaining seconds > 0, start from that staged duration!
+    const builderTotal =
+      (current.queuedHours || 0) * 3600 +
+      (current.queuedMinutes || 0) * 60 +
+      (current.queuedSeconds || 0);
+
     let validTotal = 0;
-    if (current.status === 'idle' && current.remainingSeconds > 0) {
+    if (builderTotal > 0) {
+      validTotal = builderTotal;
+    } else if (current.status === 'idle' && current.remainingSeconds > 0) {
       validTotal = current.remainingSeconds;
     } else {
-      const total = (current.queuedHours || 0) * 3600 + (current.queuedMinutes || 0) * 60 + (current.queuedSeconds || 0);
-      validTotal = total > 0 ? total : (current.initialDurationSeconds > 0 ? current.initialDurationSeconds : (current.totalSeconds > 0 ? current.totalSeconds : 600));
+      validTotal =
+        current.initialDurationSeconds > 0
+          ? current.initialDurationSeconds
+          : current.totalSeconds > 0
+          ? current.totalSeconds
+          : 600;
     }
 
     const now = Date.now();
     lastUpNextTriggeredTargetRef.current = null;
 
     updateStateAndBroadcast((prev) => {
-      const sessionTitle = prev.activeTimerTitle || (prev.activeQueueItemId ? (prev.timerQueue?.find(q => q.id === prev.activeQueueItemId)?.title || '') : '');
       const reportEntry: TimingReportEntry = {
         id: `rpt-${now}-${Math.random().toString(36).substring(2, 6)}`,
         timestamp: now,
         timeFormatted: formatTimeOfDay(now, prev.clockFormat24),
         eventType: 'START',
-        label: sessionTitle || 'Live Timer',
+        label: 'Direct Stage Timer',
         plannedDurationSeconds: validTotal,
-        notes: `Started timer countdown: ${formatTime(validTotal).text}`,
+        notes: `Started direct stage timer: ${formatTime(validTotal).text}`,
       };
       return {
         ...prev,
         totalSeconds: validTotal,
         remainingSeconds: validTotal,
         initialDurationSeconds: validTotal,
+        activeQueueItemId: null,
+        activeTimerTitle: '',
         status: 'running',
         targetEndTime: now + validTotal * 1000,
         finishedAt: null,
         isBlackout: false,
         upNextAlertUntil: null,
         lastUpdated: now,
-        lastAction: `Started ${formatTime(validTotal).text}`,
+        lastAction: `Started ${formatTime(validTotal).text} (Direct)`,
         timingReport: [reportEntry, ...(prev.timingReport || []).slice(0, 99)],
       };
     });
   }, [isRemoteClient, sendActionToHost, updateStateAndBroadcast]);
 
-  // Load the queued time onto the stage display in idle / ready mode (waiting for speaker to speak)
+  // Load the queued builder time onto the stage display in idle / ready mode (bypasses playlist queue)
   const loadQueueToStage = useCallback((hours?: number, minutes?: number, seconds?: number) => {
     if (isRemoteClient) {
       sendActionToHost({ type: 'LOAD_READY', payload: { hours, minutes, seconds } });
@@ -749,6 +817,8 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       totalSeconds: validTotal,
       remainingSeconds: validTotal,
       initialDurationSeconds: validTotal,
+      activeQueueItemId: null,
+      activeTimerTitle: '',
       status: 'idle',
       targetEndTime: null,
       finishedAt: null,
@@ -1144,6 +1214,8 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         totalSeconds: newTotal,
         remainingSeconds: newTotal,
         initialDurationSeconds: newTotal,
+        activeQueueItemId: null,
+        activeTimerTitle: '',
         targetEndTime: isRunning ? now + newTotal * 1000 : null,
         status: isRunning ? 'running' : prev.status,
         finishedAt: null,
@@ -1474,6 +1546,69 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         clockFormat24,
         lastUpdated: Date.now(),
         lastAction: `Clock format: ${clockFormat24 ? '24-hour' : '12-hour'}`,
+      }));
+    },
+    [isRemoteClient, sendActionToHost, updateStateAndBroadcast]
+  );
+
+  // Time-Up Display Mode (Classic Overtime vs Silent-Overtime News Scroller)
+  const setTimeUpDisplayMode = useCallback(
+    (mode: TimeUpDisplayMode) => {
+      if (isRemoteClient) {
+        sendActionToHost({ type: 'SET_TIME_UP_DISPLAY_MODE', payload: { mode } });
+        return;
+      }
+      persistSettings({ timeUpDisplayMode: mode });
+      updateStateAndBroadcast((prev) => ({
+        ...prev,
+        timeUpDisplayMode: mode,
+        lastUpdated: Date.now(),
+        lastAction: `Time-Up Display: ${
+          mode === 'marquee-default'
+            ? 'Scrolling Summarize Ticker'
+            : mode === 'marquee-custom'
+            ? 'Custom Scrolling Message'
+            : mode === 'marquee-upnext'
+            ? 'Auto Up Next Ticker'
+            : 'Classic Overtime'
+        }`,
+      }));
+    },
+    [isRemoteClient, sendActionToHost, updateStateAndBroadcast]
+  );
+
+  // Custom Time-Up Scroller Message
+  const setTimeUpCustomMessage = useCallback(
+    (message: string) => {
+      if (isRemoteClient) {
+        sendActionToHost({ type: 'SET_TIME_UP_CUSTOM_MESSAGE', payload: { message } });
+        return;
+      }
+      persistSettings({ timeUpCustomMessage: message });
+      updateStateAndBroadcast((prev) => ({
+        ...prev,
+        timeUpCustomMessage: message,
+        lastUpdated: Date.now(),
+        lastAction: 'Updated Custom Time-Up Message',
+      }));
+    },
+    [isRemoteClient, sendActionToHost, updateStateAndBroadcast]
+  );
+
+  // Time-Up Scroller Speed (1–10)
+  const setTimeUpScrollSpeed = useCallback(
+    (speed: number) => {
+      const clamped = Math.max(1, Math.min(10, Math.round(speed)));
+      if (isRemoteClient) {
+        sendActionToHost({ type: 'SET_TIME_UP_SCROLL_SPEED', payload: { speed: clamped } });
+        return;
+      }
+      persistSettings({ timeUpScrollSpeed: clamped });
+      updateStateAndBroadcast((prev) => ({
+        ...prev,
+        timeUpScrollSpeed: clamped,
+        lastUpdated: Date.now(),
+        lastAction: `Time-Up Scroll Speed: ${clamped}/10`,
       }));
     },
     [isRemoteClient, sendActionToHost, updateStateAndBroadcast]
@@ -1830,6 +1965,21 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             setClockFormat24(action.payload.clockFormat24);
           }
           break;
+        case 'SET_TIME_UP_DISPLAY_MODE':
+          if (action.payload?.mode) {
+            setTimeUpDisplayMode(action.payload.mode);
+          }
+          break;
+        case 'SET_TIME_UP_CUSTOM_MESSAGE':
+          if (typeof action.payload?.message === 'string') {
+            setTimeUpCustomMessage(action.payload.message);
+          }
+          break;
+        case 'SET_TIME_UP_SCROLL_SPEED':
+          if (typeof action.payload?.speed === 'number') {
+            setTimeUpScrollSpeed(action.payload.speed);
+          }
+          break;
         case 'CLEAR_TIMING_REPORT':
           clearTimingReport();
           break;
@@ -1876,6 +2026,9 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setAutoAdvanceMode,
       setIdleDisplayMode,
       setClockFormat24,
+      setTimeUpDisplayMode,
+      setTimeUpCustomMessage,
+      setTimeUpScrollSpeed,
       clearTimingReport,
       logTimingEvent,
       triggerUpNextAlert,
@@ -2050,6 +2203,9 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setAutoAdvanceMode,
     setIdleDisplayMode,
     setClockFormat24,
+    setTimeUpDisplayMode,
+    setTimeUpCustomMessage,
+    setTimeUpScrollSpeed,
     clearTimingReport,
     logTimingEvent,
     triggerUpNextAlert,

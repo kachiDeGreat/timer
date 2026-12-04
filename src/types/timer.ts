@@ -41,6 +41,8 @@ export type AutoAdvanceMode = 'manual' | 'auto-load' | 'auto-start' | 'auto-read
 
 export type IdleDisplayMode = 'zero' | 'clock';
 
+export type TimeUpDisplayMode = 'overtime' | 'marquee-default' | 'marquee-custom' | 'marquee-upnext';
+
 export type TimingReportEventType =
   | 'START'
   | 'PAUSE'
@@ -100,6 +102,11 @@ export interface TimerState {
   idleDisplayMode: IdleDisplayMode; // 'zero' (00:00) or 'clock' (live device clock)
   clockFormat24: boolean; // 12-hour or 24-hour clock
 
+  // Time-Up Display Mode (Classic Overtime vs Silent-Overtime News Scroller)
+  timeUpDisplayMode: TimeUpDisplayMode;
+  timeUpCustomMessage: string;
+  timeUpScrollSpeed: number; // 1 (slow) to 10 (fast), default 5
+
   // Up Next Stage Alert
   upNextTriggerSeconds: number; // Seconds remaining to trigger (default: 60)
   upNextAlertUntil: number | null; // Timestamp when 5s alert ends
@@ -115,6 +122,9 @@ export interface TimerSettings {
   autoAdvanceMode: AutoAdvanceMode;
   upNextTriggerSeconds: number;
   colorScheme: StageColor;
+  timeUpDisplayMode?: TimeUpDisplayMode;
+  timeUpCustomMessage?: string;
+  timeUpScrollSpeed?: number;
   timerQueue?: QueuedTimerItem[];
 }
 
@@ -124,6 +134,9 @@ export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
   autoAdvanceMode: 'manual',
   upNextTriggerSeconds: 60,
   colorScheme: 'white',
+  timeUpDisplayMode: 'overtime',
+  timeUpCustomMessage: 'TIME UP, PLEASE SUMMARIZE',
+  timeUpScrollSpeed: 5,
   timerQueue: [],
 };
 
@@ -147,6 +160,9 @@ export const DEFAULT_TIMER_STATE: TimerState = {
   autoAdvanceMode: 'manual',
   idleDisplayMode: 'zero',
   clockFormat24: false,
+  timeUpDisplayMode: 'overtime',
+  timeUpCustomMessage: 'TIME UP, PLEASE SUMMARIZE',
+  timeUpScrollSpeed: 5,
   upNextTriggerSeconds: 60,
   upNextAlertUntil: null,
   upNextAlertTitle: null,

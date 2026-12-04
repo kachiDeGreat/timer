@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTimer } from '../context/TimerContext';
 import { formatTime, formatNegativeTime, hasValidTimerLabel } from '../utils/time';
-import type { QueuedTimerItem, AutoAdvanceMode } from '../types/timer';
+import type { QueuedTimerItem, AutoAdvanceMode, TimeUpDisplayMode } from '../types/timer';
 import { resolveStageColor, STAGE_COLOR_PRESETS } from '../types/timer';
 import {
   Play,
@@ -80,6 +80,9 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({ onSwitchToDe
     setAutoAdvanceMode,
     setIdleDisplayMode,
     setClockFormat24,
+    setTimeUpDisplayMode,
+    setTimeUpCustomMessage,
+    setTimeUpScrollSpeed,
     clearTimingReport,
     isWsConnected,
   } = useTimer();
@@ -253,8 +256,8 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({ onSwitchToDe
     if (state.status === 'finished') {
       if (state.finishedAt) {
         const elapsed = Math.max(0, Math.floor((now - state.finishedAt) / 1000));
-        if (elapsed < 5) return { main: 'TIME UP', sub: 'PLEASE CONCLUDE' };
-        if (elapsed < 10) return { main: 'CONCLUDE NOW', sub: 'WRAP UP STAGE' };
+        if (elapsed < 5) return { main: 'TIME UP', sub: 'PLEASE SUMMARIZE' };
+        if (elapsed < 10) return { main: 'PLEASE SUMMARIZE', sub: 'WRAP UP STAGE' };
         const currentOvertime = elapsed + 1;
         if (currentOvertime >= 20 && (currentOvertime % 10 === 0 || currentOvertime % 10 === 1)) {
           return { main: 'TIME UP', sub: 'OVERTIME ALERT' };
@@ -1218,6 +1221,67 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({ onSwitchToDe
                 )}
               </div>
 
+              {/* Time-Up Display Mode */}
+              <div className="setting-block">
+                <label className="setting-block-label">TIME-UP DISPLAY MODE (AT 0:00):</label>
+                <div className="select-wrap">
+                  <select
+                    value={state.timeUpDisplayMode || 'overtime'}
+                    onChange={(e) => {
+                      const mode = e.target.value as TimeUpDisplayMode;
+                      setTimeUpDisplayMode(mode);
+                      showToast(
+                        mode === 'marquee-default'
+                          ? 'Time-Up: News Ticker'
+                          : mode === 'marquee-custom'
+                          ? 'Time-Up: Custom Scroller'
+                          : mode === 'marquee-upnext'
+                          ? 'Time-Up: Auto Up Next Ticker'
+                          : 'Time-Up: Classic Overtime'
+                      );
+                    }}
+                  >
+                    <option value="overtime">Classic Overtime Count-Up</option>
+                    <option value="marquee-default">News Scroller: TIME UP, PLEASE SUMMARIZE</option>
+                    <option value="marquee-custom">Custom Scrolling Message (Silent Overtime)</option>
+                    <option value="marquee-upnext">Auto Up Next Ticker (Next Queue Label)</option>
+                  </select>
+                </div>
+
+                {state.timeUpDisplayMode === 'marquee-custom' && (
+                  <div className="mobile-custom-msg-wrap">
+                    <input
+                      type="text"
+                      className="mobile-custom-msg-input"
+                      value={state.timeUpCustomMessage ?? ''}
+                      onChange={(e) => setTimeUpCustomMessage(e.target.value)}
+                      placeholder="Type scrolling message..."
+                      maxLength={140}
+                    />
+                  </div>
+                )}
+
+                {(state.timeUpDisplayMode === 'marquee-default' ||
+                  state.timeUpDisplayMode === 'marquee-custom' ||
+                  state.timeUpDisplayMode === 'marquee-upnext') && (
+                  <div className="mobile-speed-wrap">
+                    <div className="mobile-speed-header">
+                      <span className="sub-lbl">Scroll Speed:</span>
+                      <span className="timeup-speed-badge">{state.timeUpScrollSpeed ?? 5} / 10</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={10}
+                      step={1}
+                      className="timeup-speed-slider"
+                      value={state.timeUpScrollSpeed ?? 5}
+                      onChange={(e) => setTimeUpScrollSpeed(parseInt(e.target.value, 10))}
+                    />
+                  </div>
+                )}
+              </div>
+
               {/* Queue Transition Mode */}
               <div className="setting-block">
                 <label className="setting-block-label">QUEUE TRANSITION BEHAVIOR:</label>
@@ -1236,7 +1300,7 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({ onSwitchToDe
                   </select>
                 </div>
                 <span className="setting-hint">
-                  Active when queue has items. Shows TIME UP (5s) + CONCLUDE NOW (5s), then transitions.
+                  Active when queue has items. Shows TIME UP (5s) + PLEASE SUMMARIZE (5s), then transitions.
                 </span>
               </div>
 

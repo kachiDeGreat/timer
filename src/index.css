@@ -1662,6 +1662,54 @@ html, body, #root {
   letter-spacing: -0.02em;
 }
 
+/* News-Ticker Seamless Right-to-Left Marquee (rAF GPU-composited) */
+.timeup-marquee-viewport {
+  justify-content: flex-start !important;
+  overflow: hidden !important;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  contain: layout paint;
+}
+
+.timeup-marquee-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  font-family: var(--font-family);
+  font-weight: 950;
+  color: #ff0000 !important;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
+}
+
+.timeup-marquee-half {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.timeup-marquee-item {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.timeup-marquee-sep {
+  display: inline-block;
+  margin: 0 0.55em;
+  opacity: 0.65;
+  color: #ff0000;
+}
+
 .is-preview .conclude-text {
   font-size: clamp(1.4rem, 4.5vw, 2.4rem);
 }
@@ -5803,6 +5851,97 @@ html, body, #root {
   align-items: center;
   gap: 0.4rem;
   margin-top: 0.25rem;
+}
+
+/* Time-Up Scroller Custom Message & Speed Slider Controls */
+.timeup-custom-message-box {
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.9rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.timeup-custom-msg-input,
+.mobile-custom-msg-input {
+  width: 100%;
+  background: #0c1017;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 0.6rem 0.8rem;
+  color: #f8fafc;
+  font-size: 0.9rem;
+  font-weight: 600;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease;
+}
+
+.timeup-custom-msg-input:focus,
+.mobile-custom-msg-input:focus {
+  border-color: #ef4444;
+}
+
+.timeup-speed-panel {
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.timeup-speed-header,
+.mobile-speed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.timeup-speed-badge {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeup-speed-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.speed-end-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.timeup-speed-slider {
+  flex: 1;
+  width: 100%;
+  accent-color: #ef4444;
+  cursor: pointer;
+  height: 6px;
+}
+
+.mobile-custom-msg-wrap,
+.mobile-speed-wrap {
+  margin-top: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
 }
 .sub-lbl {
   font-size: 0.7rem;

@@ -222,7 +222,7 @@ export const ControlSurface: React.FC<ControlSurfaceProps> = ({ onSwitchToRemote
       if (state.finishedAt) {
         const elapsed = Math.max(0, Math.floor((Date.now() - state.finishedAt) / 1000));
         if (elapsed < 5) return 'TIME UP';
-        if (elapsed < 10) return 'CONCLUDE NOW';
+        if (elapsed < 10) return 'PLEASE SUMMARIZE';
         const currentOvertime = elapsed + 1;
         if (currentOvertime >= 20 && (currentOvertime % 10 === 0 || currentOvertime % 10 === 1)) {
           return 'TIME UP';
@@ -255,7 +255,7 @@ export const ControlSurface: React.FC<ControlSurfaceProps> = ({ onSwitchToRemote
     if (state.status === 'finished' && state.finishedAt) {
       const elapsed = Math.max(0, Math.floor((Date.now() - state.finishedAt) / 1000));
       if (elapsed < 5) return 'Stage: TIME UP (5s Alert)';
-      if (elapsed < 10) return 'Stage: PLEASE CONCLUDE NOW (5s Alert)';
+      if (elapsed < 10) return 'Stage: PLEASE SUMMARIZE (5s Alert)';
       const currentOvertime = elapsed + 1;
       if (currentOvertime >= 20 && (currentOvertime % 10 === 0 || currentOvertime % 10 === 1)) {
         return 'Stage: TIME UP (10s Periodic Alert)';

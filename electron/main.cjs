@@ -1,5 +1,6 @@
 const { app, BrowserWindow, screen, ipcMain } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const remoteServer = require('./remoteServer.cjs');
 
 // Linux environment integration
@@ -11,6 +12,19 @@ let mainWindow = null;
 let projectorWindow = null;
 
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+
+// Writable application data directory (outside read-only app.asar when packaged)
+function getDataDir() {
+  const dir = app.isPackaged ? app.getPath('userData') : path.join(__dirname, '..');
+  try {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  } catch (err) {
+    console.warn('[main.cjs] Failed to ensure data dir:', err);
+  }
+  return dir;
+}
 
 function findExternalDisplay() {
   const displays = screen.getAllDisplays();
@@ -335,12 +349,15 @@ function createMainWindow() {
 
 
 app.whenReady().then(() => {
+  const dataDir = getDataDir();
+  cleanupExpiredTimingReports(30);
   createMainWindow();
 
   // Initialize Remote Control Server on port 3456
   remoteServer.init({
     port: 3456,
     distDir: path.join(__dirname, '../dist'),
+    dataDir,
     isDev,
     onAction: (action) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -465,8 +482,7 @@ ipcMain.handle('get-remote-info', () => {
 });
 
 ipcMain.handle('get-settings', () => {
-  const fs = require('fs');
-  const settingsPath = path.join(__dirname, '../settings.json');
+  const settingsPath = path.join(getDataDir(), 'settings.json');
   try {
     if (fs.existsSync(settingsPath)) {
       return JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
@@ -478,12 +494,14 @@ ipcMain.handle('get-settings', () => {
     autoAdvanceMode: 'manual',
     upNextTriggerSeconds: 60,
     colorScheme: 'white',
+    timeUpDisplayMode: 'overtime',
+    timeUpCustomMessage: 'TIME UP, PLEASE SUMMARIZE',
+    timeUpScrollSpeed: 5,
   };
 });
 
 ipcMain.handle('save-settings', (_event, newSettings) => {
-  const fs = require('fs');
-  const settingsPath = path.join(__dirname, '../settings.json');
+  const settingsPath = path.join(getDataDir(), 'settings.json');
   try {
     let current = {};
     if (fs.existsSync(settingsPath)) {
@@ -499,8 +517,7 @@ ipcMain.handle('save-settings', (_event, newSettings) => {
 });
 
 ipcMain.handle('get-queue', () => {
-  const fs = require('fs');
-  const queuePath = path.join(__dirname, '../queue.json');
+  const queuePath = path.join(getDataDir(), 'queue.json');
   try {
     if (fs.existsSync(queuePath)) {
       return JSON.parse(fs.readFileSync(queuePath, 'utf8'));
@@ -510,8 +527,7 @@ ipcMain.handle('get-queue', () => {
 });
 
 ipcMain.handle('save-queue', (_event, queue) => {
-  const fs = require('fs');
-  const queuePath = path.join(__dirname, '../queue.json');
+  const queuePath = path.join(getDataDir(), 'queue.json');
   try {
     const list = Array.isArray(queue) ? queue : [];
     fs.writeFileSync(queuePath, JSON.stringify(list, null, 2), 'utf8');
@@ -569,23 +585,27 @@ ipcMain.handle('import-queue-dialog', async () => {
 // =========================================================
 // TIMING REPORTS LOG MANAGER (30-DAY RETENTION)
 // =========================================================
-const reportsDir = path.join(__dirname, '../timing_reports');
+function getReportsDir() {
+  return path.join(getDataDir(), 'timing_reports');
+}
 
 function ensureTimingReportsDir() {
-  if (!fs.existsSync(reportsDir)) {
-    fs.mkdirSync(reportsDir, { recursive: true });
+  const dir = getReportsDir();
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
+  return dir;
 }
 
 function cleanupExpiredTimingReports(maxAgeDays = 30) {
   try {
-    ensureTimingReportsDir();
-    const files = fs.readdirSync(reportsDir);
+    const dir = ensureTimingReportsDir();
+    const files = fs.readdirSync(dir);
     const now = Date.now();
     const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
 
     for (const file of files) {
-      const filePath = path.join(reportsDir, file);
+      const filePath = path.join(dir, file);
       try {
         const stats = fs.statSync(filePath);
         if (!stats.isFile()) continue;
@@ -620,18 +640,15 @@ function getTodayReportDate() {
   return `${year}-${month}-${day}`;
 }
 
-// Initial 30-day cleanup on startup
-cleanupExpiredTimingReports(30);
-
 ipcMain.handle('save-timing-report-entry', (_event, entry) => {
   if (!entry || !entry.eventType) return { success: false };
   try {
-    ensureTimingReportsDir();
+    const dir = ensureTimingReportsDir();
     cleanupExpiredTimingReports(30);
 
     const dateStr = getTodayReportDate();
-    const logPath = path.join(reportsDir, `timing-report-${dateStr}.log`);
-    const jsonPath = path.join(reportsDir, `timing-report-${dateStr}.json`);
+    const logPath = path.join(dir, `timing-report-${dateStr}.log`);
+    const jsonPath = path.join(dir, `timing-report-${dateStr}.json`);
 
     // Human-readable log line
     const timeStr = entry.timeFormatted || new Date(entry.timestamp || Date.now()).toLocaleTimeString();
@@ -662,9 +679,9 @@ ipcMain.handle('save-timing-report-entry', (_event, entry) => {
 
 ipcMain.handle('get-today-timing-report', () => {
   try {
-    ensureTimingReportsDir();
+    const dir = ensureTimingReportsDir();
     const dateStr = getTodayReportDate();
-    const jsonPath = path.join(reportsDir, `timing-report-${dateStr}.json`);
+    const jsonPath = path.join(dir, `timing-report-${dateStr}.json`);
     if (fs.existsSync(jsonPath)) {
       return JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
     }
@@ -674,10 +691,10 @@ ipcMain.handle('get-today-timing-report', () => {
 
 ipcMain.handle('clear-timing-reports', () => {
   try {
-    ensureTimingReportsDir();
+    const dir = ensureTimingReportsDir();
     const dateStr = getTodayReportDate();
-    const jsonPath = path.join(reportsDir, `timing-report-${dateStr}.json`);
-    const logPath = path.join(reportsDir, `timing-report-${dateStr}.log`);
+    const jsonPath = path.join(dir, `timing-report-${dateStr}.json`);
+    const logPath = path.join(dir, `timing-report-${dateStr}.log`);
 
     if (fs.existsSync(jsonPath)) {
       fs.writeFileSync(jsonPath, JSON.stringify([], null, 2), 'utf8');
@@ -694,9 +711,9 @@ ipcMain.handle('clear-timing-reports', () => {
 ipcMain.handle('open-timing-reports-folder', async () => {
   const { shell } = require('electron');
   try {
-    ensureTimingReportsDir();
-    await shell.openPath(reportsDir);
-    return { success: true, folder: reportsDir };
+    const dir = ensureTimingReportsDir();
+    await shell.openPath(dir);
+    return { success: true, folder: dir };
   } catch (err) {
     return { error: err.message };
   }

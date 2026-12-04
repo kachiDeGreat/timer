@@ -26,10 +26,16 @@ function formatDeviceClock(date: Date, is24: boolean): { time: string; period?: 
 
 type StageDisplayContent =
   | { type: 'timeup'; text: 'TIME UP' }
-  | { type: 'conclude'; text: 'PLEASE CONCLUDE NOW' }
+  | { type: 'conclude'; text: 'PLEASE SUMMARIZE' }
+  | { type: 'marquee'; text: string }
   | { type: 'overtime'; text: string; hasHours: boolean }
   | { type: 'clock'; timeStr: string; period?: string }
   | { type: 'countdown'; text: string; hasHours: boolean };
+
+interface MarqueeMetrics {
+  fontSize: number;
+  repeatCount: number;
+}
 
 export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
   state,
@@ -39,11 +45,22 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
   const { remainingSeconds, status, colorScheme, finishedAt } = state;
   const [now, setNow] = useState<number>(Date.now());
   const [dynamicFontSize, setDynamicFontSize] = useState<number | null>(null);
+  const [marqueeMetrics, setMarqueeMetrics] = useState<MarqueeMetrics | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
+  const marqueeTrackRef = useRef<HTMLDivElement>(null);
+  const marqueeHalfRef = useRef<HTMLDivElement>(null);
+  const marqueeOffsetRef = useRef<number>(0);
+  const marqueeSpeedRef = useRef<number>(Math.max(1, Math.min(10, state.timeUpScrollSpeed || 5)));
+  marqueeSpeedRef.current = Math.max(1, Math.min(10, state.timeUpScrollSpeed || 5));
 
   const isClockIdle = status === 'idle' && remainingSeconds === 0 && state.idleDisplayMode === 'clock';
+  const isMarqueeFinished =
+    status === 'finished' &&
+    (state.timeUpDisplayMode === 'marquee-default' ||
+      state.timeUpDisplayMode === 'marquee-custom' ||
+      state.timeUpDisplayMode === 'marquee-upnext');
   const isAlerting = Boolean(
     state.upNextAlertUntil &&
     now < state.upNextAlertUntil &&
@@ -51,7 +68,8 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
   );
 
   useEffect(() => {
-    if (status !== 'finished' && !isAlerting && !isClockIdle) return;
+    // Skip 200ms re-render polling during marquee mode so scrolling stays 100% silky smooth
+    if ((status !== 'finished' || isMarqueeFinished) && !isAlerting && !isClockIdle) return;
 
     setNow(Date.now());
     const interval = setInterval(() => {
@@ -59,7 +77,7 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
     }, 200);
 
     return () => clearInterval(interval);
-  }, [status, isAlerting, isClockIdle]);
+  }, [status, isMarqueeFinished, isAlerting, isClockIdle]);
 
   // 5-second prominent UP NEXT stage alert (Only if timer has a valid user-assigned label!)
   const isUpNextActive =
@@ -114,24 +132,46 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
   // Determine active display content
   let content: StageDisplayContent;
   if (status === 'finished') {
-    const finishBase = finishedAt || state.lastUpdated || now;
-    const elapsedSecs = Math.max(0, Math.floor((now - finishBase) / 1000));
-
-    if (elapsedSecs < 5) {
-      content = { type: 'timeup', text: 'TIME UP' };
-    } else if (elapsedSecs < 10) {
-      content = { type: 'conclude', text: 'PLEASE CONCLUDE NOW' };
+    const timeUpMode = state.timeUpDisplayMode || 'overtime';
+    if (timeUpMode === 'marquee-default') {
+      content = { type: 'marquee', text: 'TIME UP, PLEASE SUMMARIZE' };
+    } else if (timeUpMode === 'marquee-custom') {
+      const customText = (state.timeUpCustomMessage || '').trim() || 'TIME UP, PLEASE SUMMARIZE';
+      content = { type: 'marquee', text: customText };
+    } else if (timeUpMode === 'marquee-upnext') {
+      const queue = state.timerQueue || [];
+      const activeIndex = queue.findIndex((item) => item.id === state.activeQueueItemId);
+      const nextQueueItem =
+        activeIndex >= 0 && activeIndex < queue.length - 1
+          ? queue[activeIndex + 1]
+          : activeIndex === -1 && queue.length > 0
+          ? queue[0]
+          : null;
+      const upNextText =
+        nextQueueItem && hasValidTimerLabel(nextQueueItem.title)
+          ? `TIME UP, UP NEXT: ${nextQueueItem.title.trim()}`
+          : 'TIME UP, PLEASE SUMMARIZE';
+      content = { type: 'marquee', text: upNextText };
     } else {
-      const currentOvertimeSecs = elapsedSecs + 1;
-      const isIntervalTimeUp =
-        currentOvertimeSecs >= 20 &&
-        (currentOvertimeSecs % 10 === 0 || currentOvertimeSecs % 10 === 1);
+      const finishBase = finishedAt || state.lastUpdated || now;
+      const elapsedSecs = Math.max(0, Math.floor((now - finishBase) / 1000));
 
-      if (isIntervalTimeUp) {
+      if (elapsedSecs < 5) {
         content = { type: 'timeup', text: 'TIME UP' };
+      } else if (elapsedSecs < 10) {
+        content = { type: 'conclude', text: 'PLEASE SUMMARIZE' };
       } else {
-        const { text: formattedNegative, hasHours } = formatNegativeTime(currentOvertimeSecs);
-        content = { type: 'overtime', text: formattedNegative, hasHours };
+        const currentOvertimeSecs = elapsedSecs + 1;
+        const isIntervalTimeUp =
+          currentOvertimeSecs >= 20 &&
+          (currentOvertimeSecs % 10 === 0 || currentOvertimeSecs % 10 === 1);
+
+        if (isIntervalTimeUp) {
+          content = { type: 'timeup', text: 'TIME UP' };
+        } else {
+          const { text: formattedNegative, hasHours } = formatNegativeTime(currentOvertimeSecs);
+          content = { type: 'overtime', text: formattedNegative, hasHours };
+        }
       }
     }
   } else if (isClockIdle) {
@@ -164,8 +204,32 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
     const rulerHeight = rulerRect.height || ruler.offsetHeight;
     if (rulerWidth <= 0 || rulerHeight <= 0) return;
 
-    // Fill up to 93% of display width (leaves 3.5% safe bezel margin on each side)
-    const fillWidthFactor = 0.94;
+    // Special full-height dynamic sizing for horizontal news-ticker marquee
+    if (content.type === 'marquee') {
+      const fillHeightFactor = isUpNextActive ? 0.44 : 0.68;
+      const availableHeight = containerHeight * fillHeightFactor;
+      const scaleH = availableHeight / rulerHeight;
+      const calculatedPx = Math.max(12, Math.floor(100 * scaleH));
+
+      const scaledItemWidth = Math.max(1, rulerWidth * (calculatedPx / 100));
+      // Repeat enough copies in each half-track so the half-track always spans at least 115% of viewport width
+      const repeatCount = Math.max(1, Math.min(20, Math.ceil((containerWidth * 1.15) / scaledItemWidth)));
+
+      setMarqueeMetrics((prev) => {
+        if (
+          prev &&
+          Math.abs(prev.fontSize - calculatedPx) <= 1 &&
+          prev.repeatCount === repeatCount
+        ) {
+          return prev;
+        }
+        return { fontSize: calculatedPx, repeatCount };
+      });
+      return;
+    }
+
+    // Fill up to 92% of display width (leaves 4% safe bezel margin on each side)
+    const fillWidthFactor = 0.92;
     // Fill up to 74% of display height (or 52% when UP NEXT cue banner is showing, 80% for conclude prompt)
     const fillHeightFactor = isUpNextActive ? 0.52 : (content.type === 'conclude' ? 0.80 : 0.74);
 
@@ -185,34 +249,75 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
     }
   };
 
+  const measureAndScaleRef = useRef(measureAndScale);
+  measureAndScaleRef.current = measureAndScale;
+
   const contentKey = `${state.isBlackout}_${content.type}_${'timeStr' in content ? content.timeStr + (content.period || '') : content.text}_${isUpNextActive}`;
 
   useLayoutEffect(() => {
-    measureAndScale();
+    measureAndScaleRef.current();
   }, [contentKey, isUpNextActive, state.isBlackout]);
+
+  // Smooth 60fps/120fps requestAnimationFrame news-ticker loop (zero CSS restart glitches, exact pixel seam wrap)
+  useEffect(() => {
+    if (content.type !== 'marquee' || state.isBlackout) {
+      marqueeOffsetRef.current = 0;
+      return;
+    }
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const step = (nowMs: number) => {
+      const dt = Math.min(0.05, Math.max(0, (nowMs - lastTime) / 1000));
+      lastTime = nowMs;
+
+      const track = marqueeTrackRef.current;
+      const half = marqueeHalfRef.current;
+      const container = containerRef.current;
+
+      if (track && half && container) {
+        const halfWidth = half.getBoundingClientRect().width;
+        const containerWidth = container.clientWidth;
+        if (halfWidth > 0 && containerWidth > 0) {
+          const speed = marqueeSpeedRef.current;
+          const pxPerSec = Math.max(25, containerWidth * (0.1 + (speed - 1) * 0.05));
+          marqueeOffsetRef.current = (marqueeOffsetRef.current + pxPerSec * dt) % halfWidth;
+          track.style.transform = `translate3d(${-marqueeOffsetRef.current}px, 0, 0)`;
+        }
+      }
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (marqueeTrackRef.current) {
+        marqueeTrackRef.current.style.transform = '';
+      }
+    };
+  }, [content.type, state.isBlackout]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    measureAndScale();
+    const runMeasure = () => measureAndScaleRef.current();
+    runMeasure();
 
-    const ro = new ResizeObserver(() => {
-      measureAndScale();
-    });
+    const ro = new ResizeObserver(runMeasure);
     ro.observe(container);
 
-    window.addEventListener('resize', measureAndScale);
+    window.addEventListener('resize', runMeasure);
 
     if (typeof document !== 'undefined' && document.fonts) {
-      document.fonts.ready.then(() => {
-        measureAndScale();
-      });
+      document.fonts.ready.then(runMeasure);
     }
 
     return () => {
       ro.disconnect();
-      window.removeEventListener('resize', measureAndScale);
+      window.removeEventListener('resize', runMeasure);
     };
   }, [isUpNextActive]);
 
@@ -224,20 +329,28 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
     top: -9999,
     left: -9999,
     fontSize: '100px',
-    lineHeight: content.type === 'clock' ? 1 : 0.9,
+    lineHeight: content.type === 'clock' || content.type === 'marquee' ? 1 : 0.9,
     fontFamily: 'var(--font-family)',
     fontWeight: 950,
-    letterSpacing: content.type === 'conclude' ? '0.02em' : content.type === 'clock' ? '-0.03em' : '-0.04em',
+    letterSpacing:
+      content.type === 'marquee'
+        ? '0.02em'
+        : content.type === 'conclude'
+        ? '0.02em'
+        : content.type === 'clock'
+        ? '-0.03em'
+        : '-0.04em',
+    textTransform: content.type === 'marquee' ? 'uppercase' : undefined,
     fontVariantNumeric: 'tabular-nums',
     display: 'inline-flex',
     alignItems: 'baseline',
   };
 
-  // Render the active stage content
+  // Render the active stage content (unique keys prevent DOM/style reuse between marquee and static modes)
   let mainVisualNode: React.ReactNode;
   if (content.type === 'timeup') {
     mainVisualNode = (
-      <div className="timeup-container">
+      <div key="stage-timeup" className="timeup-container">
         <div
           className="timeup-text"
           style={{ fontSize: dynamicFontSize ? `${dynamicFontSize}px` : undefined }}
@@ -248,19 +361,50 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
     );
   } else if (content.type === 'conclude') {
     mainVisualNode = (
-      <div className="timeup-container">
+      <div key="stage-conclude" className="timeup-container">
         <div
           className="conclude-text"
           style={{ fontSize: dynamicFontSize ? `${dynamicFontSize}px` : undefined }}
         >
           <span className="conclude-line-top">PLEASE</span>
-          <span className="conclude-line-bottom">CONCLUDE NOW</span>
+          <span className="conclude-line-bottom">SUMMARIZE</span>
+        </div>
+      </div>
+    );
+  } else if (content.type === 'marquee') {
+    const copies = marqueeMetrics?.repeatCount || 2;
+    const items = Array.from({ length: copies });
+    mainVisualNode = (
+      <div key="stage-marquee" className="timeup-container timeup-marquee-viewport">
+        <div
+          ref={marqueeTrackRef}
+          className="timeup-marquee-track"
+          style={{
+            fontSize: marqueeMetrics ? `${marqueeMetrics.fontSize}px` : undefined,
+          }}
+        >
+          <div ref={marqueeHalfRef} className="timeup-marquee-half">
+            {items.map((_, idx) => (
+              <span key={`m1-${idx}`} className="timeup-marquee-item">
+                <span>{content.text}</span>
+                <span className="timeup-marquee-sep" aria-hidden="true">•</span>
+              </span>
+            ))}
+          </div>
+          <div className="timeup-marquee-half" aria-hidden="true">
+            {items.map((_, idx) => (
+              <span key={`m2-${idx}`} className="timeup-marquee-item">
+                <span>{content.text}</span>
+                <span className="timeup-marquee-sep" aria-hidden="true">•</span>
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     );
   } else if (content.type === 'overtime') {
     mainVisualNode = (
-      <div className="stage-digits-container">
+      <div key="stage-overtime" className="stage-digits-container">
         <div
           className={`stage-digits is-negative ${content.hasHours ? 'has-hours' : ''}`}
           style={{
@@ -273,7 +417,7 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
     );
   } else if (content.type === 'clock') {
     mainVisualNode = (
-      <div className="stage-digits-container">
+      <div key="stage-clock" className="stage-digits-container">
         <div
           className={`stage-digits is-clock-digits ${content.period ? 'has-period' : 'is-24h'}`}
           style={{
@@ -288,7 +432,7 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
     );
   } else {
     mainVisualNode = (
-      <div className="stage-digits-container">
+      <div key="stage-countdown" className="stage-digits-container">
         <div
           className={`stage-digits ${content.hasHours ? 'has-hours' : ''}`}
           style={{
@@ -364,8 +508,13 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
         ) : content.type === 'conclude' ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', lineHeight: 0.92, textAlign: 'center' }}>
             <span style={{ whiteSpace: 'nowrap', letterSpacing: '0.06em' }}>PLEASE</span>
-            <span style={{ whiteSpace: 'nowrap', letterSpacing: '-0.02em' }}>CONCLUDE NOW</span>
+            <span style={{ whiteSpace: 'nowrap', letterSpacing: '-0.02em' }}>SUMMARIZE</span>
           </div>
+        ) : content.type === 'marquee' ? (
+          <span className="timeup-marquee-item" style={{ display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }}>
+            <span>{content.text}</span>
+            <span className="timeup-marquee-sep" style={{ margin: '0 0.55em', opacity: 0.7 }}>•</span>
+          </span>
         ) : (
           <span>{content.text}</span>
         )}

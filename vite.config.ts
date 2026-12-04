@@ -80,6 +80,9 @@ function remoteSyncPlugin(): Plugin {
                 autoAdvanceMode: 'manual',
                 upNextTriggerSeconds: 60,
                 colorScheme: 'white',
+                timeUpDisplayMode: 'overtime',
+                timeUpCustomMessage: 'TIME UP, PLEASE SUMMARIZE',
+                timeUpScrollSpeed: 5,
               })
             );
             return;
@@ -98,6 +101,9 @@ function remoteSyncPlugin(): Plugin {
                   autoAdvanceMode: 'manual',
                   upNextTriggerSeconds: 60,
                   colorScheme: 'white',
+                  timeUpDisplayMode: 'overtime',
+                  timeUpCustomMessage: 'TIME UP, PLEASE SUMMARIZE',
+                  timeUpScrollSpeed: 5,
                 };
                 if (fs.existsSync(settingsPath)) {
                   try {

@@ -69,6 +69,9 @@ const DEFAULT_STATE = {
   upNextAlertUntil: null,
   upNextAlertTitle: null,
   upNextTriggerSeconds: 60,
+  timeUpDisplayMode: 'overtime',
+  timeUpCustomMessage: 'TIME UP, PLEASE SUMMARIZE',
+  timeUpScrollSpeed: 5,
   timingReport: [],
 };
 
@@ -82,9 +85,26 @@ class RemoteControlServer {
     this.onActionCallback = null;
     this.onClientsChangeCallback = null;
     this.distDir = path.join(__dirname, '../dist');
+    this.dataDir = path.join(__dirname, '..');
     this.isDev = false;
     this.heartbeatTimer = null;
     this.processedActionIds = new Map();
+  }
+
+  getWritableDataDir() {
+    let dir = this.dataDir || path.join(__dirname, '..');
+    // Guard against packaged Electron app.asar paths (read-only archive causes ENOTDIR)
+    if (dir.includes('.asar')) {
+      dir = path.join(os.homedir(), '.stagetimer-pro');
+    }
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+    } catch (err) {
+      console.warn('[RemoteServer] Failed to ensure dataDir:', err);
+    }
+    return dir;
   }
 
   dispatchAction(action) {
@@ -107,9 +127,10 @@ class RemoteControlServer {
     }
   }
 
-  init({ port = DEFAULT_PORT, distDir, isDev = false, onAction, onClientsChange }) {
+  init({ port = DEFAULT_PORT, distDir, dataDir, isDev = false, onAction, onClientsChange }) {
     this.port = port;
     if (distDir) this.distDir = distDir;
+    if (dataDir) this.dataDir = dataDir;
     this.isDev = isDev;
     this.onActionCallback = onAction;
     this.onClientsChangeCallback = onClientsChange;
@@ -324,7 +345,7 @@ class RemoteControlServer {
     }
 
     if (pathname === '/api/settings') {
-      const settingsPath = path.join(__dirname, '../settings.json');
+      const settingsPath = path.join(this.getWritableDataDir(), 'settings.json');
       if (req.method === 'GET') {
         try {
           if (fs.existsSync(settingsPath)) {
@@ -344,6 +365,9 @@ class RemoteControlServer {
             autoAdvanceMode: 'manual',
             upNextTriggerSeconds: 60,
             colorScheme: 'white',
+            timeUpDisplayMode: 'overtime',
+            timeUpCustomMessage: 'TIME UP, PLEASE SUMMARIZE',
+            timeUpScrollSpeed: 5,
           })
         );
         return;
@@ -362,6 +386,9 @@ class RemoteControlServer {
               autoAdvanceMode: 'manual',
               upNextTriggerSeconds: 60,
               colorScheme: 'white',
+              timeUpDisplayMode: 'overtime',
+              timeUpCustomMessage: 'TIME UP, PLEASE SUMMARIZE',
+              timeUpScrollSpeed: 5,
             };
             if (fs.existsSync(settingsPath)) {
               try {
@@ -383,7 +410,7 @@ class RemoteControlServer {
     }
 
     if (pathname === '/api/queue') {
-      const queuePath = path.join(__dirname, '../queue.json');
+      const queuePath = path.join(this.getWritableDataDir(), 'queue.json');
       if (req.method === 'GET') {
         try {
           if (fs.existsSync(queuePath)) {
@@ -423,11 +450,15 @@ class RemoteControlServer {
     // =========================================================
     // TIMING REPORTS LOG API (30-DAY RETENTION)
     // =========================================================
-    const reportsDir = path.join(__dirname, '../timing_reports');
+    const reportsDir = path.join(this.getWritableDataDir(), 'timing_reports');
 
     const ensureReportsDir = () => {
-      if (!fs.existsSync(reportsDir)) {
-        fs.mkdirSync(reportsDir, { recursive: true });
+      try {
+        if (!fs.existsSync(reportsDir)) {
+          fs.mkdirSync(reportsDir, { recursive: true });
+        }
+      } catch (err) {
+        console.warn('[RemoteServer] Failed to ensure timing_reports dir:', err);
       }
     };
 
@@ -471,17 +502,19 @@ class RemoteControlServer {
     };
 
     if (pathname === '/api/timing-reports/today' && req.method === 'GET') {
-      ensureReportsDir();
-      cleanupOldReports(30);
-      const dateStr = getTodayReportDate();
-      const jsonPath = path.join(reportsDir, `timing-report-${dateStr}.json`);
-      if (fs.existsSync(jsonPath)) {
-        try {
+      try {
+        ensureReportsDir();
+        cleanupOldReports(30);
+        const dateStr = getTodayReportDate();
+        const jsonPath = path.join(reportsDir, `timing-report-${dateStr}.json`);
+        if (fs.existsSync(jsonPath)) {
           const data = fs.readFileSync(jsonPath, 'utf8');
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(data);
           return;
-        } catch {}
+        }
+      } catch (err) {
+        console.warn('[RemoteServer] Failed to read today timing report:', err);
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify([]));
@@ -539,19 +572,24 @@ class RemoteControlServer {
     }
 
     if (pathname === '/api/timing-reports/clear' && req.method === 'POST') {
-      ensureReportsDir();
-      const dateStr = getTodayReportDate();
-      const jsonPath = path.join(reportsDir, `timing-report-${dateStr}.json`);
-      const logPath = path.join(reportsDir, `timing-report-${dateStr}.log`);
+      try {
+        ensureReportsDir();
+        const dateStr = getTodayReportDate();
+        const jsonPath = path.join(reportsDir, `timing-report-${dateStr}.json`);
+        const logPath = path.join(reportsDir, `timing-report-${dateStr}.log`);
 
-      if (fs.existsSync(jsonPath)) {
-        fs.writeFileSync(jsonPath, JSON.stringify([], null, 2), 'utf8');
+        if (fs.existsSync(jsonPath)) {
+          fs.writeFileSync(jsonPath, JSON.stringify([], null, 2), 'utf8');
+        }
+        const auditLine = `[${dateStr} ${new Date().toLocaleTimeString()}] [AUDIT] Timing report cleared by operator\n`;
+        fs.appendFileSync(logPath, auditLine, 'utf8');
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true }));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message }));
       }
-      const auditLine = `[${dateStr} ${new Date().toLocaleTimeString()}] [AUDIT] Timing report cleared by operator\n`;
-      fs.appendFileSync(logPath, auditLine, 'utf8');
-
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true }));
       return;
     }
 
