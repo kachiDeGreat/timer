@@ -185,12 +185,15 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
     content = { type: 'countdown', text: formattedTime, hasHours };
   }
 
-  // Resolve active digit color (turns bright warning yellow at <= 1:00 remaining while running/paused)
+  // Resolve active digit color (turns bright warning yellow when <= 25% of timer duration remains)
   const resolvedDigitColor = resolveStageColor(colorScheme);
+  const baseDuration = Math.max(state.totalSeconds || 0, state.initialDurationSeconds || 0);
+  const warningThreshold = Math.ceil(baseDuration * 0.25);
   const isWarningZone =
     (status === 'running' || status === 'paused') &&
+    baseDuration > 0 &&
     remainingSeconds > 0 &&
-    remainingSeconds <= 60;
+    remainingSeconds <= warningThreshold;
   const countdownDigitColor = isWarningZone ? '#facc15' : resolvedDigitColor;
 
   // Measure and scale typography to fill external display width and height to maximum safe bounds
