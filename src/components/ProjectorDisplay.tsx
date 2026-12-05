@@ -185,8 +185,13 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
     content = { type: 'countdown', text: formattedTime, hasHours };
   }
 
-  // Resolve active digit color (supports all presets + custom hex codes)
+  // Resolve active digit color (turns bright warning yellow at <= 1:00 remaining while running/paused)
   const resolvedDigitColor = resolveStageColor(colorScheme);
+  const isWarningZone =
+    (status === 'running' || status === 'paused') &&
+    remainingSeconds > 0 &&
+    remainingSeconds <= 60;
+  const countdownDigitColor = isWarningZone ? '#facc15' : resolvedDigitColor;
 
   // Measure and scale typography to fill external display width and height to maximum safe bounds
   const measureAndScale = () => {
@@ -434,10 +439,10 @@ export const ProjectorDisplay: React.FC<ProjectorDisplayProps> = ({
     mainVisualNode = (
       <div key="stage-countdown" className="stage-digits-container">
         <div
-          className={`stage-digits ${content.hasHours ? 'has-hours' : ''}`}
+          className={`stage-digits ${content.hasHours ? 'has-hours' : ''} ${isWarningZone ? 'is-warning-yellow' : ''}`}
           style={{
             fontSize: dynamicFontSize ? `${dynamicFontSize}px` : undefined,
-            color: resolvedDigitColor,
+            color: countdownDigitColor,
           }}
         >
           {content.text}

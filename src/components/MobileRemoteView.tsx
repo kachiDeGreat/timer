@@ -439,7 +439,14 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({ onSwitchToDe
                 }`}
                 style={
                   !state.isBlackout && state.status !== 'finished'
-                    ? { color: resolveStageColor(state.colorScheme) }
+                    ? {
+                        color:
+                          (state.status === 'running' || state.status === 'paused') &&
+                          state.remainingSeconds > 0 &&
+                          state.remainingSeconds <= 60
+                            ? '#facc15'
+                            : resolveStageColor(state.colorScheme),
+                      }
                     : undefined
                 }
               >

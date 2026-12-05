@@ -1569,6 +1569,11 @@ html, body, #root {
   font-variant-numeric: tabular-nums;
   text-align: center;
   text-shadow: none !important;
+  transition: color 0.25s ease;
+}
+
+.stage-digits.is-warning-yellow {
+  color: #facc15 !important;
 }
 
 /* Scaling for H:MM:SS format when running into hours */
